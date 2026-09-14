@@ -40,6 +40,9 @@ from .const import (
     CONF_RETAIN,
     CONF_STATE_REFRESH_INTERVAL,
     CONF_TEMPLATE_JSON,
+    CONF_TEMPLATE_JSON_KEY1,
+    CONF_TEMPLATE_JSON_KEY2,
+    CONF_TEMPLATE_JSON_KEY3,
     CONF_TOPIC_PREFIX,
     DEFAULT_DAY_INTERVAL,
     DEFAULT_DAY_START,
@@ -54,6 +57,17 @@ from .render import render
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = ["button", "number", "sensor"]
+
+# Vier State-Topics je Geraet: "default" (immer, Pflichtfeld im Config-Flow)
+# + drei optionale Taster-Templates (main_button.cpp Key1/2/3 -> state1/2/3).
+# (Anzeigename fuers Log, Options-Key, Fallback-Topic-Suffix wenn das
+# Template selbst kein "MqttTopic" setzt.)
+_STATE_SLOTS: tuple[tuple[str, str, str], ...] = (
+    ("default", CONF_TEMPLATE_JSON, "state"),
+    ("key1", CONF_TEMPLATE_JSON_KEY1, "state1"),
+    ("key2", CONF_TEMPLATE_JSON_KEY2, "state2"),
+    ("key3", CONF_TEMPLATE_JSON_KEY3, "state3"),
+)
 
 
 def _parse_time(value: str, fallback: str) -> time:
@@ -114,45 +128,70 @@ class EpaperRuntimeData:
         der Inhalt bei jedem Aufwachen (regulaer oder spontan) frisch ist."""
         return max(5, int(self._options.get(CONF_STATE_REFRESH_INTERVAL, DEFAULT_STATE_REFRESH_INTERVAL_S)))
 
-    async def publish_now(self, *_) -> None:
-        opts = self._options
-
+    async def _publish_slot(self, slot_name: str, raw_json: str, fallback_suffix: str, retain: bool) -> tuple[bool, str]:
+        """Rendert + sendet EIN Template-Slot. Liefert (erfolg, meldung) --
+        wird vom "default"-Slot fuer den Status der Config-Entry genutzt,
+        fuer key1/2/3 nur geloggt (ein kaputtes Taster-Template soll nicht
+        den Status des ganzen Geraets auf "Fehler" setzen)."""
         try:
-            template = json.loads(opts[CONF_TEMPLATE_JSON])
-        except (json.JSONDecodeError, KeyError) as err:
-            self.last_success = False
-            self.last_message = f"Ungueltiges Template-JSON: {err}"
-            _LOGGER.error(self.last_message)
-            async_dispatcher_send(self.hass, f"{DOMAIN}_{self.entry.entry_id}_updated")
-            return
+            template = json.loads(raw_json)
+        except json.JSONDecodeError as err:
+            msg = f"Ungueltiges Template-JSON ({slot_name}): {err}"
+            _LOGGER.error(msg)
+            return False, msg
 
         try:
             payload = await render(self.hass, template)
         except Exception as err:  # noqa: BLE001 - jeder Render-Fehler soll sichtbar werden, nicht die Integration abschiessen
-            self.last_success = False
-            self.last_message = f"Render-Fehler: {err}"
-            _LOGGER.exception("Fehler beim Rendern des e-Paper-Templates (%s)", self.entry.title)
-            async_dispatcher_send(self.hass, f"{DOMAIN}_{self.entry.entry_id}_updated")
-            return
+            _LOGGER.exception("Fehler beim Rendern des e-Paper-Templates (%s, %s)", self.entry.title, slot_name)
+            return False, f"Render-Fehler ({slot_name}): {err}"
 
-        topic = template.get("MqttTopic") or f"{self._prefix}/state"
-        retain = bool(opts.get(CONF_RETAIN, DEFAULT_RETAIN))
-
+        topic = template.get("MqttTopic") or f"{self._prefix}/{fallback_suffix}"
         try:
             await ha_mqtt.async_publish(self.hass, topic, payload, retain)
         except Exception as err:  # noqa: BLE001
-            self.last_success = False
-            self.last_message = f"MQTT-Fehler: {err}"
-            _LOGGER.exception("Fehler beim MQTT-Publish (%s)", self.entry.title)
-            async_dispatcher_send(self.hass, f"{DOMAIN}_{self.entry.entry_id}_updated")
-            return
+            _LOGGER.exception("Fehler beim MQTT-Publish (%s, %s)", self.entry.title, slot_name)
+            return False, f"MQTT-Fehler ({slot_name}): {err}"
+
+        return True, f"OK -> {topic} ({len(payload)} Bytes)"
+
+    async def publish_now(self, *_) -> None:
+        opts = self._options
+        retain = bool(opts.get(CONF_RETAIN, DEFAULT_RETAIN))
+
+        for slot_name, opt_key, fallback_suffix in _STATE_SLOTS:
+            raw = (opts.get(opt_key) or "").strip()
+            if not raw:
+                if slot_name == "default":
+                    # Sollte durch das Required-Feld im Config-Flow eigentlich
+                    # nie vorkommen -- Status trotzdem klar setzen statt still
+                    # zu ueberspringen.
+                    self.last_success = False
+                    self.last_message = "Kein Default-Template konfiguriert"
+                    _LOGGER.error(self.last_message)
+                    continue
+                # Taster-Template nicht gesetzt -> ganz uebersprungen, NICHTS
+                # gesendet. Wuerde hier trotzdem ein (leeres/Default-)Ergebnis
+                # ans state{n}-Topic gehen, bliebe dessen retained Nachricht
+                # staendig belegt und main_button.cpp's Fallback-auf-Default
+                # (leeres/fehlendes Topic) wuerde nie greifen.
+                continue
+
+            success, message = await self._publish_slot(slot_name, raw, fallback_suffix, retain)
+            if slot_name == "default":
+                self.last_success = success
+                self.last_message = message
+                if success:
+                    self.last_updated = dt_util.utcnow()
+                    _LOGGER.debug("e-Paper-Payload gesendet (%s): %s", self.entry.title, message)
 
         # Schlafintervall des Geraets an Tag/Nacht anpassen (gleiche
         # Semantik wie die "Schlafintervall"-Number-Entity in number.py) --
         # haelt Geraet und Plugin synchron, sonst wuerde das Geraet nachts
         # weiterhin im Tages-Takt aufwachen, ohne echten Akku-Vorteil. Ein
         # Fehler hier soll den bereits erfolgreichen State-Publish nicht
-        # als Fehlschlag melden.
+        # als Fehlschlag melden. Laeuft unabhaengig davon, wie viele der
+        # obigen Slots tatsaechlich gesendet haben.
         effective_interval = self._effective_interval_s()
         try:
             await ha_mqtt.async_publish(self.hass, self._config_topic, str(effective_interval), True)
@@ -162,10 +201,6 @@ class EpaperRuntimeData:
         except Exception:  # noqa: BLE001
             _LOGGER.exception("Fehler beim Senden des Schlafintervalls (%s)", self.entry.title)
 
-        self.last_success = True
-        self.last_updated = dt_util.utcnow()
-        self.last_message = f"OK -> {topic} ({len(payload)} Bytes)"
-        _LOGGER.debug("e-Paper-Payload gesendet (%s): %s", self.entry.title, self.last_message)
         async_dispatcher_send(self.hass, f"{DOMAIN}_{self.entry.entry_id}_updated")
 
     def _schedule_next(self) -> None:

@@ -7,7 +7,10 @@
         "data": {
           "device_name": "Geraete-Name (z.B. 42)",
           "topic_prefix": "MQTT-Topic-Praefix (z.B. epaper/42)",
-          "template_json": "Template-JSON",
+          "template_json": "Template-JSON (Default, state-Topic)",
+          "template_json_key1": "Template-JSON fuer Key1 (state1-Topic, leer = kein eigenes Template)",
+          "template_json_key2": "Template-JSON fuer Key2 (state2-Topic, leer = kein eigenes Template)",
+          "template_json_key3": "Template-JSON fuer Key3 (state3-Topic, leer = kein eigenes Template)",
           "state_refresh_interval_s": "State-Aktualisierung (Sekunden) -- wie oft neu gerendert + ans state-Topic gesendet wird, unabhaengig vom Schlafintervall des Geraets",
           "day_interval": "Schlafintervall tagsueber (Sekunden) -- wie lange das Geraet zwischen Aufwachen schlaeft",
           "night_interval": "Schlafintervall nachts (Sekunden)",
@@ -32,7 +35,10 @@
         "data": {
           "device_name": "Geraete-Name",
           "topic_prefix": "MQTT-Topic-Praefix",
-          "template_json": "Template-JSON",
+          "template_json": "Template-JSON (Default, state-Topic)",
+          "template_json_key1": "Template-JSON fuer Key1 (state1-Topic, leer = kein eigenes Template)",
+          "template_json_key2": "Template-JSON fuer Key2 (state2-Topic, leer = kein eigenes Template)",
+          "template_json_key3": "Template-JSON fuer Key3 (state3-Topic, leer = kein eigenes Template)",
           "state_refresh_interval_s": "State-Aktualisierung (Sekunden) -- wie oft neu gerendert + ans state-Topic gesendet wird, unabhaengig vom Schlafintervall des Geraets",
           "day_interval": "Schlafintervall tagsueber (Sekunden) -- wie lange das Geraet zwischen Aufwachen schlaeft",
           "night_interval": "Schlafintervall nachts (Sekunden)",

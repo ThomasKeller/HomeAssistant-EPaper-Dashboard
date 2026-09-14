@@ -60,6 +60,30 @@ Nach Layout-Aenderungen im Editor: Integration -> **Konfigurieren** ->
 neues "Template-JSON kopieren"-Ergebnis einfuegen -> Absenden. Der naechste
 Sendezyklus startet sofort mit dem neuen Layout, kein Neustart noetig.
 
+### Taster-Templates (Key1/2/3)
+
+Fuer die Taster-Firmware (`esp32_epaper/src/main_button.cpp`) gibt es neben
+dem normalen Template-JSON (Default, geht ans `state`-Topic) drei weitere,
+**optionale** Felder -- **Template-JSON fuer Key1/Key2/Key3** -- die an
+`state1`/`state2`/`state3` gehen. Druckt man einen der drei Taster am
+Geraet, zeigt es fuer ein volles Schlafintervall den Inhalt des passenden
+Topics, danach automatisch wieder das Default-Template.
+
+Wichtig: ein leer gelassenes Taster-Feld wird **komplett uebersprungen** --
+die Integration sendet dann ueberhaupt nichts an das zugehoerige
+`state{n}`-Topic. Das ist bewusst so: wuerde stattdessen irgendein
+(leeres/Default-)Ergebnis gesendet, bliebe die retained Nachricht auf
+`state{n}` staendig belegt, und die Fallback-Logik der Firmware (leeres
+oder fehlendes Topic -> zurueck zum Default) wuerde nie greifen. Ein
+kaputtes (nicht parsebares) Taster-Template wird geloggt, beeinflusst aber
+nicht den Status des Default-Templates -- die Config-Entry zeigt also
+weiterhin "OK", auch wenn z.B. Key3 kein gueltiges JSON enthaelt.
+
+Jedes der drei Templates braucht ein eigenes `MqttTopic`-Feld (genau wie
+das Default-Template) -- im C#-Editor also `epaper/<praefix>/state1` (bzw.
+`state2`/`state3`) als MQTT-Topic eintragen, sonst faellt die Integration
+auf `<topic_prefix>/state1` etc. zurueck.
+
 ## Zwei getrennte Takte: State-Aktualisierung vs. Geraete-Schlafintervall
 
 Zwei unabhaengige Anliegen, zwei unabhaengige Einstellungen:

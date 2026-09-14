@@ -7,6 +7,17 @@ CONF_TOPIC_PREFIX = "topic_prefix"
 CONF_TEMPLATE_JSON = "template_json"
 CONF_RETAIN = "retain"
 
+# Taster-Templates (main_button.cpp, Key1/2/3 -> state1/2/3 statt state) --
+# optional, jeweils leer = "kein eigenes Template fuer diesen Taster". Werden
+# NUR gerendert + gesendet, wenn tatsaechlich ein nicht-leerer Wert gesetzt
+# ist (siehe EpaperRuntimeData.publish_now() in __init__.py) -- sonst bliebe
+# das retained state{n}-Topic staendig mit irgendeinem Inhalt belegt und die
+# Fallback-auf-Default-Logik der Firmware (leeres/fehlendes Topic -> state)
+# wuerde nie greifen.
+CONF_TEMPLATE_JSON_KEY1 = "template_json_key1"
+CONF_TEMPLATE_JSON_KEY2 = "template_json_key2"
+CONF_TEMPLATE_JSON_KEY3 = "template_json_key3"
+
 # Zwei getrennte Anliegen, zwei getrennte Takte:
 #
 # 1. Geraete-Schlafintervall (Akkulaufzeit): tagsueber CONF_DAY_INTERVAL,

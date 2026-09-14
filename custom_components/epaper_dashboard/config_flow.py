@@ -21,6 +21,9 @@ from .const import (
     CONF_RETAIN,
     CONF_STATE_REFRESH_INTERVAL,
     CONF_TEMPLATE_JSON,
+    CONF_TEMPLATE_JSON_KEY1,
+    CONF_TEMPLATE_JSON_KEY2,
+    CONF_TEMPLATE_JSON_KEY3,
     CONF_TOPIC_PREFIX,
     DEFAULT_DAY_INTERVAL,
     DEFAULT_DAY_START,
@@ -32,6 +35,10 @@ from .const import (
 )
 
 ERROR_INVALID_JSON = "invalid_json"
+
+# Taster-Template-Felder: im Gegensatz zu CONF_TEMPLATE_JSON optional, leer
+# ist ein gueltiger Wert ("kein eigenes Template fuer diesen Taster").
+_KEY_TEMPLATE_FIELDS = (CONF_TEMPLATE_JSON_KEY1, CONF_TEMPLATE_JSON_KEY2, CONF_TEMPLATE_JSON_KEY3)
 
 
 def _validate_template_json(value: str) -> None:
@@ -50,6 +57,19 @@ def _validate(user_input: dict[str, Any]) -> dict[str, str]:
         _validate_template_json(user_input[CONF_TEMPLATE_JSON])
     except vol.Invalid:
         errors["base"] = ERROR_INVALID_JSON
+        return errors
+
+    # Taster-Templates nur validieren, wenn tatsaechlich etwas eingetragen
+    # wurde -- leer ist hier ausdruecklich erlaubt (siehe const.py).
+    for field in _KEY_TEMPLATE_FIELDS:
+        value = (user_input.get(field) or "").strip()
+        if not value:
+            continue
+        try:
+            _validate_template_json(value)
+        except vol.Invalid:
+            errors["base"] = ERROR_INVALID_JSON
+            break
     return errors
 
 
@@ -63,6 +83,18 @@ def _schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
             ): str,
             vol.Required(
                 CONF_TEMPLATE_JSON, default=defaults.get(CONF_TEMPLATE_JSON, "")
+            ): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
+            # Taster-Templates (main_button.cpp Key1/2/3 -> state1/2/3): optional,
+            # leer gelassen wird beim Senden komplett uebersprungen (siehe
+            # __init__.py EpaperRuntimeData.publish_now()).
+            vol.Optional(
+                CONF_TEMPLATE_JSON_KEY1, default=defaults.get(CONF_TEMPLATE_JSON_KEY1, "")
+            ): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
+            vol.Optional(
+                CONF_TEMPLATE_JSON_KEY2, default=defaults.get(CONF_TEMPLATE_JSON_KEY2, "")
+            ): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
+            vol.Optional(
+                CONF_TEMPLATE_JSON_KEY3, default=defaults.get(CONF_TEMPLATE_JSON_KEY3, "")
             ): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
             vol.Required(
                 CONF_STATE_REFRESH_INTERVAL,
