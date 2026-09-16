@@ -218,6 +218,32 @@ aus der C#-App -- inklusive:
   `number_energy_price`/`number_energy_price_export`). `leer` = Rohwert
   unveraendert (Faktor 1). `_apply_multiplier()` in `render.py` ist das
   gepruefte Aequivalent zu `ApplyMultiplier()` in `PayloadBuilder.cs`.
+- **`{device}`-Platzhalter in `Binding.EntityId`**: wird beim Rendern durch
+  den aus `MqttTopic` abgeleiteten Geraetenamen ersetzt (z.B.
+  `epaper/trmnl2/state` -> `trmnl2`), gedacht fuer geraetespezifische
+  Entities wie den Batterie-Sensor (`sensor.e_paper_epaper_{device}_batterie`).
+  Verhindert eine stehen gebliebene falsche Geraete-Referenz, wenn ein
+  Template zwischen Geraeten kopiert wird -- der Platzhalter loest sich
+  automatisch neu auf, sobald `MqttTopic` (das man beim Kopieren ohnehin
+  anpassen muss) auf das neue Geraet zeigt. `_device_name_from_topic()`/
+  `_resolve_entity_id()` in `render.py` sind das gepruefte Aequivalent zu
+  `GetDeviceName()`/`ResolveEntityId()` in `PayloadBuilder.cs`. Nur fuer
+  `Source: "entity"`/`"daily"` relevant (nicht fuer `"forecast"`, da
+  Wetter-Entities in der Praxis geraeteuebergreifend geteilt werden). Der
+  C#-Editor warnt zusaetzlich (nicht blockierend) beim Speichern/Senden,
+  wenn eine fest eingetippte Entity-ID den Geraetenamen eines anderen
+  Templates zu enthalten scheint -- dieser Teil laeuft nur im Editor, nicht
+  in `render.py`.
+- **Relatives Datum** (`Binding.RelativeDate`, Checkbox im Editor):
+  interpretiert den Rohwert als ISO-Datum (z.B. `2026-09-18`, wie es
+  Template-Sensoren mit Geraeteklasse "date" liefern) und ersetzt ihn durch
+  "Heute"/"Morgen"/kurzen Wochentag (bis 6 Tage voraus)/Kurzdatum `dd.MM.`
+  darueber hinaus -- gedacht fuer wiederkehrende Termine wie den naechsten
+  Abfalltermin (`waste_collection_schedule`). Wochentag allein waere ab
+  einer Woche mehrdeutig, daher der Kurzdatum-Fallback. Schliesst
+  Faktor/Nachkommastellen aus (fuer ein Datum ohne Bedeutung).
+  `_relative_date_label()` in `render.py` ist das gepruefte Aequivalent zu
+  `RelativeDateFormatter.ToLabel()` in der C#-App.
 
 **Wird die Render-Logik in der C#-App geaendert** (neue Font, neue
 Binding-Quelle, geaendertes Protokoll-Feld), **muss `render.py` manuell

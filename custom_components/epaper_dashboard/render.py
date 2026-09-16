@@ -135,6 +135,25 @@ def _weekday_short_de(iso_datetime: str) -> str:
     return WEEKDAY_SHORT_DE[dt.weekday()]
 
 
+def _relative_date_label(raw_date: str, today: datetime) -> str:
+    """RelativeDateFormatter.ToLabel (C#) -- wandelt ein ISO-Datum (z.B.
+    "2026-09-18", wie es die Waste-Collection-Template-Sensoren liefern) in
+    "Heute"/"Morgen"/kurzen Wochentag (bis 6 Tage voraus)/Kurzdatum "dd.MM."
+    darueber hinaus um. Wochentag allein waere ab einer Woche mehrdeutig."""
+    try:
+        date = datetime.fromisoformat(raw_date)
+    except ValueError:
+        return raw_date
+    diff_days = (date.date() - today.date()).days
+    if diff_days == 0:
+        return "Heute"
+    if diff_days == 1:
+        return "Morgen"
+    if 1 < diff_days <= 6:
+        return WEEKDAY_SHORT_DE[date.weekday()]
+    return date.strftime("%d.%m.")
+
+
 # ---------------------------------------------------------------------------
 # GfxTextLayout.cs -- "°" ist in keiner GFX-Schriftart enthalten und wuerde
 # als UTF-8-Doppelbyte ohnehin byteweise falsch gezeichnet -- wird durch
@@ -253,8 +272,11 @@ def _apply_multiplier(raw: str, multiplier: float | None) -> str:
 
 
 def _assign_formatted(el: dict, binding: dict, raw: str) -> None:
-    raw = _apply_multiplier(raw, binding.get("Multiplier"))
-    raw = _apply_decimals(raw, binding.get("Decimals"))
+    if binding.get("RelativeDate"):
+        raw = _relative_date_label(raw, datetime.now())
+    else:
+        raw = _apply_multiplier(raw, binding.get("Multiplier"))
+        raw = _apply_decimals(raw, binding.get("Decimals"))
 
     fmt = binding.get("Format") or "{0}"
     try:
@@ -264,10 +286,35 @@ def _assign_formatted(el: dict, binding: dict, raw: str) -> None:
     _assign_to_target(el, binding.get("TargetField", "text"), raw, formatted)
 
 
-def _apply_entity_binding(hass: HomeAssistant, el: dict, binding: dict) -> None:
+def _device_name_from_topic(mqtt_topic: str | None) -> str | None:
+    """Leitet den Geraetenamen aus 'epaper/<device>/...' (Template.MqttTopic)
+    ab -- Basis fuer den "{device}"-Platzhalter in Binding.EntityId (siehe
+    _resolve_entity_id). 1:1-Aequivalent zu PayloadBuilder.cs GetDeviceName()."""
+    if not mqtt_topic:
+        return None
+    parts = [p for p in mqtt_topic.split("/") if p]
+    return parts[1] if len(parts) >= 2 else None
+
+
+def _resolve_entity_id(entity_id: str, device: str | None) -> str:
+    """Ersetzt "{device}" in einer Entity-ID durch den aus MqttTopic
+    abgeleiteten Geraetenamen -- verhindert das Uebersehen einer falschen
+    (vom letzten kopierten Geraet stehen gebliebenen) Entity-ID beim Kopieren
+    eines Templates zwischen Geraeten (z.B. Batterie-Sensor). Ohne Device
+    (MqttTopic fehlt/hat kein zweites Segment) bleibt die Entity-ID
+    unveraendert -- die Bindung findet dann schlicht keinen State, statt
+    einen falschen zu raten. 1:1-Aequivalent zu PayloadBuilder.cs
+    ResolveEntityId()."""
+    if not device or "{device}" not in entity_id:
+        return entity_id
+    return entity_id.replace("{device}", device)
+
+
+def _apply_entity_binding(hass: HomeAssistant, el: dict, binding: dict, device: str | None = None) -> None:
     entity_id = binding.get("EntityId")
     if not entity_id:
         return
+    entity_id = _resolve_entity_id(entity_id, device)
     state = hass.states.get(entity_id)
     if state is None:
         return
@@ -316,13 +363,16 @@ def _apply_forecast_binding(el: dict, binding: dict, forecasts: dict[str, list[d
     _assign_formatted(el, binding, raw)
 
 
-def _apply_daily_binding(el: dict, binding: dict, daily_deltas: dict[str, float]) -> None:
+def _apply_daily_binding(el: dict, binding: dict, daily_deltas: dict[str, float], device: str | None = None) -> None:
     """1:1-Aequivalent zu PayloadBuilder.cs ApplyDailyBinding: Tageswert
     (Delta seit Mitternacht) statt Rohzustand -- fuer kumulative
     Zaehler-Sensoren ohne eigenen taeglichen Reset (Netzbezug/-einspeisung,
     Gaszaehler)."""
     entity_id = binding.get("EntityId")
-    if not entity_id or entity_id not in daily_deltas:
+    if not entity_id:
+        return
+    entity_id = _resolve_entity_id(entity_id, device)
+    if entity_id not in daily_deltas:
         return
     _assign_formatted(el, binding, str(daily_deltas[entity_id]))
 
@@ -418,6 +468,7 @@ async def _fetch_daily_deltas(hass: HomeAssistant, entity_ids: set[str]) -> dict
 async def resolve_template(hass: HomeAssistant, template: dict) -> dict:
     """Liefert eine Kopie des Templates mit aufgeloesten Bindungen."""
     elements = template.get("Elements", [])
+    device = _device_name_from_topic(template.get("MqttTopic"))
 
     forecast_entity_ids = {
         el["Binding"]["EntityId"]
@@ -429,7 +480,7 @@ async def resolve_template(hass: HomeAssistant, template: dict) -> dict:
     forecasts = await _fetch_forecasts(hass, forecast_entity_ids) if forecast_entity_ids else {}
 
     daily_entity_ids = {
-        el["Binding"]["EntityId"]
+        _resolve_entity_id(el["Binding"]["EntityId"], device)
         for el in elements
         if el.get("Binding")
         and el["Binding"].get("Source") == "daily"
@@ -448,9 +499,9 @@ async def resolve_template(hass: HomeAssistant, template: dict) -> dict:
             elif source == "forecast":
                 _apply_forecast_binding(el_copy, binding, forecasts)
             elif source == "daily":
-                _apply_daily_binding(el_copy, binding, daily_deltas)
+                _apply_daily_binding(el_copy, binding, daily_deltas, device)
             else:
-                _apply_entity_binding(hass, el_copy, binding)
+                _apply_entity_binding(hass, el_copy, binding, device)
         resolved.append(el_copy)
 
     out = dict(template)
