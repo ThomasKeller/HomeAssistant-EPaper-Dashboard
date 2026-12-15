@@ -137,6 +137,11 @@ Tag/Nacht-passenden Wert zurueckgesetzt -- kein dauerhaftes Ueberschreiben.
   (`"battery: 4.18V (100%)"`, bleibt zusaetzlich als Debug-Info bestehen).
   Retained, daher sofort mit dem letzten bekannten Wert verfuegbar, auch
   waehrend das Geraet schlaeft oder direkt nach einem HA-Neustart.
+- **Sensoren "WLAN-Signal"** (`device_class: signal_strength`, dBm) und
+  **"WLAN-Access-Point"** (Text, MAC + Kanal, z.B. `F6:E2:C6:14:F4:3C ch6`),
+  beide Diagnose-Entities: lesen `{Topic-Praefix}/wifi_rssi` bzw.
+  `{Topic-Praefix}/wifi_ap`, die die Firmware (ab v12) nach dem WLAN-Connect
+  retained veroeffentlicht. Zeigen Empfangsqualitaet und AP-Wechsel im Verlauf.
 
 ## Architektur / Wartungshinweis
 

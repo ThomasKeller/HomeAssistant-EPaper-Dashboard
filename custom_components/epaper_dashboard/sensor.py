@@ -4,6 +4,8 @@
   Publish-Versuchs DIESER Integration, analog zu RefreshStatus in der
   C#-App (DashboardRefreshService.cs). Sagt nichts darueber aus, ob das
   Geraet die Nachricht je abgeholt hat.
+- 'WLAN-Signal' / 'WLAN-Access-Point': RSSI (dBm) und verbundener AP (MAC, Kanal),
+  vom Geraet retained auf wifi_rssi/wifi_ap veroeffentlicht (Diagnose-Sensoren).
 - 'Batterie' / 'Batteriespannung': liest die vom Geraet selbst retained
   veroeffentlichten battery_percent/battery_voltage-Topics (siehe
   MQTT_TOPIC_BATTERY_PERCENT/_VOLTAGE in esp32_epaper/src/config.h) --
@@ -15,6 +17,7 @@ from __future__ import annotations
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory, SIGNAL_STRENGTH_DECIBELS_MILLIWATT
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -25,6 +28,8 @@ from .const import (
     BATTERY_VOLTAGE_TOPIC_SUFFIX,
     CONF_TOPIC_PREFIX,
     DOMAIN,
+    WIFI_AP_TOPIC_SUFFIX,
+    WIFI_RSSI_TOPIC_SUFFIX,
 )
 from .entity import device_info
 
@@ -37,6 +42,8 @@ async def async_setup_entry(
             EpaperStatusSensor(hass, entry),
             EpaperBatteryPercentSensor(hass, entry),
             EpaperBatteryVoltageSensor(hass, entry),
+            EpaperWifiRssiSensor(hass, entry),
+            EpaperWifiApSensor(hass, entry),
         ]
     )
 
@@ -104,11 +111,18 @@ class _EpaperMqttTopicSensor(SensorEntity):
 
     @callback
     def _on_message(self, msg) -> None:
-        try:
-            self._value = float(msg.payload)
-        except (TypeError, ValueError):
+        value = self._parse(msg.payload)
+        if value is None:
             return
+        self._value = value
         self.async_write_ha_state()
+
+    @staticmethod
+    def _parse(payload):
+        try:
+            return float(payload)
+        except (TypeError, ValueError):
+            return None
 
     @property
     def native_value(self):
@@ -136,3 +150,34 @@ class EpaperBatteryVoltageSensor(_EpaperMqttTopicSensor):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         super().__init__(hass, entry, BATTERY_VOLTAGE_TOPIC_SUFFIX)
         self._attr_unique_id = f"{entry.entry_id}_battery_voltage"
+
+
+class EpaperWifiRssiSensor(_EpaperMqttTopicSensor):
+    _attr_name = "WLAN-Signal"
+    _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        super().__init__(hass, entry, WIFI_RSSI_TOPIC_SUFFIX)
+        self._attr_unique_id = f"{entry.entry_id}_wifi_rssi"
+
+
+class EpaperWifiApSensor(_EpaperMqttTopicSensor):
+    """Verbundener Access Point als Text ('AA:BB:CC:DD:EE:FF ch6')."""
+
+    _attr_name = "WLAN-Access-Point"
+    _attr_icon = "mdi:access-point"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        super().__init__(hass, entry, WIFI_AP_TOPIC_SUFFIX)
+        self._attr_unique_id = f"{entry.entry_id}_wifi_ap"
+
+    @staticmethod
+    def _parse(payload):
+        if isinstance(payload, bytes):
+            payload = payload.decode("utf-8", "replace")
+        text = str(payload).strip()
+        return text or None
